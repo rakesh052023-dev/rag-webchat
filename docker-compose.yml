@@ -1,0 +1,12 @@
+services:
+  rag-backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: rag_webchat-rag-backend
+    container_name: rag-backend
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./data:/app/data
+    restart: unless-stopped

@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>RAG Chatbot</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+    body {
+      margin: 0;
+      background: #0f172a;
+      color: #e5e7eb;
+      display: flex;
+      justify-content: center;
+      min-height: 100vh;
+    }
+    .app {
+      width: 100%;
+      max-width: 900px;
+      display: flex;
+      flex-direction: column;
+      padding: 16px;
+      gap: 12px;
+    }
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .title { font-size: 1.3rem; font-weight: 600; }
+    .subtitle { font-size: 0.85rem; color: #9ca3af; }
+
+    .controls {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .btn {
+      border: none;
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 0.8rem;
+      cursor: pointer;
+      background: #1d4ed8;
+      color: white;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .btn-secondary {
+      background: #111827;
+      border: 1px solid #374151;
+      color: #e5e7eb;
+    }
+    .btn:disabled {
+      opacity: 0.6;
+      cursor: not-allowed;
+    }
+
+    .chat-container {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      border-radius: 16px;
+      padding: 12px;
+      background: radial-gradient(circle at top left, #1f2937, #020617);
+      border: 1px solid #1f2937;
+      min-height: 0;
+    }
+
+    .messages {
+      flex: 1;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .msg-row { display: flex; gap: 8px; }
+    .msg-row.user { justify-content: flex-end; }
+
+    .bubble {
+      max-width: 80%;
+      padding: 8px 12px;
+      border-radius: 18px;
+      font-size: 0.9rem;
+      white-space: pre-wrap;
+    }
+    .bubble.user {
+      background: #1d4ed8;
+      color: white;
+      border-bottom-right-radius: 4px;
+    }
+    .bubble.bot {
+      background: #111827;
+      border: 1px solid #1f2937;
+      border-bottom-left-radius: 4px;
+    }
+    .label {
+      font-size: 0.75rem;
+      margin-bottom: 2px;
+      color: #9ca3af;
+    }
+
+    .input-area {
+      margin-top: 10px;
+      display: flex;
+      gap: 8px;
+    }
+    textarea {
+      width: 100%;
+      resize: none;
+      padding: 8px;
+      border-radius: 12px;
+      background: #020617;
+      color: #e5e7eb;
+      border: 1px solid #374151;
+    }
+
+    .status {
+      font-size: 0.8rem;
+      color: #9ca3af;
+      margin-top: 4px;
+    }
+
+    .hidden { display: none; }
+  </style>
+</head>
+
+<body>
+<div class="app">
+
+  <!-- HEADER -->
+  <div class="header">
+    <div>
+      <div class="title">Chat with your PDFs</div>
+      <div class="subtitle">Local RAG • Ollama • ChromaDB</div>
+    </div>
+
+    <div class="controls">
+      <input type="file" id="pdfInput" accept="application/pdf" class="hidden">
+      <button class="btn btn-secondary" onclick="selectPdf()">📄 Upload PDF</button>
+      <button class="btn btn-secondary" onclick="uploadPdf()">⚡ Train PDF</button>
+      <button id="reindexBtn" class="btn btn-secondary">🔄 Reindex</button>
+    </div>
+  </div>
+
+  <!-- CHAT -->
+  <div class="chat-container">
+    <div id="messages" class="messages">
+      <div class="msg-row bot">
+        <div>
+          <div class="label">Bot</div>
+          <div class="bubble bot">
+            Upload a PDF, train it, and ask questions.
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="input-area">
+      <textarea id="input" placeholder="Ask a question..."></textarea>
+      <button id="sendBtn" class="btn">Send</button>
+    </div>
+
+    <div id="status" class="status"></div>
+  </div>
+</div>
+
+<script>
+const messages = document.getElementById("messages");
+const statusEl = document.getElementById("status");
+
+function add(role, text) {
+  const row = document.createElement("div");
+  row.className = "msg-row " + role;
+  row.innerHTML = `
+    <div>
+      <div class="label">${role === "user" ? "You" : "Bot"}</div>
+      <div class="bubble ${role}">${text}</div>
+    </div>`;
+  messages.appendChild(row);
+  messages.scrollTop = messages.scrollHeight;
+}
+
+async function send() {
+  const q = input.value.trim();
+  if (!q) return;
+  add("user", q);
+  input.value = "";
+  statusEl.textContent = "Thinking...";
+
+  const res = await fetch("/api/chat", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ question: q })
+  });
+  const data = await res.json();
+  add("bot", data.answer || "No answer");
+  statusEl.textContent = "";
+}
+
+sendBtn.onclick = send;
+
+function selectPdf() {
+  pdfInput.click();
+}
+
+async function uploadPdf() {
+  if (!pdfInput.files.length) {
+    alert("Select a PDF first");
+    return;
+  }
+
+  const form = new FormData();
+  form.append("file", pdfInput.files[0]);
+
+  statusEl.textContent = "Uploading & training PDF...";
+
+  const res = await fetch("/api/upload-pdf", {
+    method: "POST",
+    body: form
+  });
+
+  const data = await res.json();
+  add("bot", data.message || "PDF indexed");
+  statusEl.textContent = "";
+}
+
+reindexBtn.onclick = async () => {
+  statusEl.textContent = "Reindexing...";
+  const res = await fetch("/api/reindex", { method: "POST" });
+  const data = await res.json();
+  add("bot", `Indexed ${data.files_indexed} files, ${data.chunks_indexed} chunks`);
+  statusEl.textContent = "";
+};
+</script>
+
+</body>
+</html>
